@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Regenradar (DWD)",
+        "description": "Shows an animated rain radar (DWD radar composite + 2 h nowcast) around the location configured in Home Assistant.",
+        "data": {
+          "size_km": "Map size",
+          "scale": "Scale",
+          "frame_ms": "Frame duration"
+        },
+        "data_description": {
+          "size_km": "Edge length of the square map area around the location.",
+          "scale": "Image pixels per kilometre (120 km × 6 = 720 px).",
+          "frame_ms": "Display time per 5-minute step of the animation."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured.",
+      "outside_composite": "The Home Assistant location is outside the DWD radar composite (Germany and surroundings)."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Regenradar (DWD)",
+        "data": {
+          "size_km": "Map size",
+          "scale": "Scale",
+          "frame_ms": "Frame duration"
+        }
+      }
+    }
+  },
+  "entity": {
+    "image": {
+      "komplett": { "name": "Complete image" },
+      "regen": { "name": "Rain layer" }
+    }
+  }
+}
