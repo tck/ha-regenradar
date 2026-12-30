@@ -12,6 +12,13 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     return
 
 
+@pytest.fixture(autouse=True)
+def mock_bluetooth_adapters():
+    """Bluetooth-Fixture des Testpakets abschalten: Die Integration nutzt kein Bluetooth, und
+    das Original passt nicht immer zur installierten habluetooth-Version."""
+    yield
+
+
 @pytest.fixture
 def location_in_germany(hass):
     """Standort innerhalb des DWD-Komposits (der Testvorgabewert liegt in Kalifornien)."""
