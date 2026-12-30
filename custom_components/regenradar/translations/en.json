@@ -5,11 +5,13 @@
         "title": "Regenradar (DWD)",
         "description": "Shows an animated rain radar (DWD radar composite + 2 h nowcast) around the location configured in Home Assistant.",
         "data": {
+          "theme": "Color scheme",
           "size_km": "Map size",
           "scale": "Scale",
           "frame_ms": "Frame duration"
         },
         "data_description": {
+          "theme": "Automatic follows the light/dark setting of the browser or operating system.",
           "size_km": "Edge length of the square map area around the location.",
           "scale": "Image pixels per kilometre (120 km × 6 = 720 px).",
           "frame_ms": "Display time per 5-minute step of the animation."
@@ -26,10 +28,26 @@
       "init": {
         "title": "Regenradar (DWD)",
         "data": {
+          "theme": "Color scheme",
           "size_km": "Map size",
           "scale": "Scale",
           "frame_ms": "Frame duration"
+        },
+        "data_description": {
+          "theme": "Automatic follows the light/dark setting of the browser or operating system.",
+          "size_km": "Edge length of the square map area around the location.",
+          "scale": "Image pixels per kilometre (120 km × 6 = 720 px).",
+          "frame_ms": "Display time per 5-minute step of the animation."
         }
+      }
+    }
+  },
+  "selector": {
+    "theme": {
+      "options": {
+        "auto": "Automatic",
+        "light": "Light",
+        "dark": "Dark"
       }
     }
   },
@@ -38,5 +56,9 @@
       "komplett": { "name": "Complete image" },
       "regen": { "name": "Rain layer" }
     }
+  },
+  "exceptions": {
+    "map_failed": { "message": "Map layers could not be created: {error}" },
+    "update_failed": { "message": "Radar data not available: {error}" }
   }
 }

@@ -5,11 +5,13 @@
         "title": "Regenradar (DWD)",
         "description": "Zeigt ein animiertes Regenradar (DWD-Radarkomposit + 2-h-Vorhersage) rund um den in Home Assistant eingestellten Standort.",
         "data": {
+          "theme": "Farbschema",
           "size_km": "Kartengröße",
           "scale": "Maßstab",
           "frame_ms": "Bilddauer"
         },
         "data_description": {
+          "theme": "Automatisch folgt der Hell/Dunkel-Einstellung von Browser bzw. Betriebssystem.",
           "size_km": "Kantenlänge des quadratischen Kartenausschnitts um den Standort.",
           "scale": "Bildpunkte pro Kilometer (120 km × 6 = 720 px).",
           "frame_ms": "Anzeigedauer je 5-Minuten-Schritt der Animation."
@@ -26,10 +28,26 @@
       "init": {
         "title": "Regenradar (DWD)",
         "data": {
+          "theme": "Farbschema",
           "size_km": "Kartengröße",
           "scale": "Maßstab",
           "frame_ms": "Bilddauer"
+        },
+        "data_description": {
+          "theme": "Automatisch folgt der Hell/Dunkel-Einstellung von Browser bzw. Betriebssystem.",
+          "size_km": "Kantenlänge des quadratischen Kartenausschnitts um den Standort.",
+          "scale": "Bildpunkte pro Kilometer (120 km × 6 = 720 px).",
+          "frame_ms": "Anzeigedauer je 5-Minuten-Schritt der Animation."
         }
+      }
+    }
+  },
+  "selector": {
+    "theme": {
+      "options": {
+        "auto": "Automatisch",
+        "light": "Hell",
+        "dark": "Dunkel"
       }
     }
   },
@@ -38,5 +56,9 @@
       "komplett": { "name": "Gesamtbild" },
       "regen": { "name": "Regenebene" }
     }
+  },
+  "exceptions": {
+    "map_failed": { "message": "Kartenebenen konnten nicht erzeugt werden: {error}" },
+    "update_failed": { "message": "Radardaten nicht verfügbar: {error}" }
   }
 }

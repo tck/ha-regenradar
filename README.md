@@ -17,10 +17,27 @@ vorhergesagten Menge am Standort und eine Legende.
    `https://github.com/tck/ha-regenradar`, Typ *Integration*.
 2. „Regenradar (DWD)“ installieren und Home Assistant neu starten.
 3. Einstellungen → Geräte & Dienste → *Integration hinzufügen* → „Regenradar (DWD)“.
-   Kartengröße, Maßstab und Bilddauer lassen sich später unter *Optionen* ändern.
 
 Die erste Einrichtung dauert einige Sekunden. Dabei werden Höhendaten und Flüsse für den
 Ausschnitt einmalig geladen und zwischengespeichert.
+
+### Einstellungen
+
+Beim Einrichten und später unter *Optionen* änderbar:
+
+| Option | Standard | Bedeutung |
+|---|---|---|
+| Farbschema | Automatisch | *Automatisch* folgt der Hell/Dunkel-Einstellung von Browser bzw. Betriebssystem (CSS `prefers-color-scheme`). *Hell* oder *Dunkel* legt das Schema fest, z. B. wenn das HA-Design unabhängig vom System eingestellt ist. |
+| Kartengröße | 120 km | Kantenlänge des quadratischen Ausschnitts um den Standort |
+| Maßstab | 6 px/km | Bildpunkte je Kilometer (120 km × 6 = 720 px breit) |
+| Bilddauer | 500 ms | Anzeigedauer je 5-Minuten-Schritt der Animation |
+
+## Anzeige
+
+Oben stehen die Uhrzeit des gezeigten Zeitschritts und „Analyse“ bzw.
+„Vorhersage +X min“. Darunter liegt der Regenstreifen mit der Regenrate am Standort
+für alle Zeitschritte, darunter die aktuelle Rate und die erwartete Summe für 2 Stunden.
+Unten erklärt die Legende die Farbstufen als Regenrate (mm/h).
 
 ## Dashboard
 
@@ -42,7 +59,7 @@ Das Bild besteht aus drei deckungsgleichen Ebenen:
 
 | Ebene | Inhalt | ändert sich |
 |---|---|---|
-| `unten.svg` | Hintergrund, Gelände, Grenzen, Gewässer, Titel, Legende | nur bei geänderten Optionen |
+| `unten.svg` | Hintergrund, Gelände, Grenzen, Gewässer, Legende | nur bei geänderten Optionen |
 | Regenebene (Entität) | Regenflächen, Zeitangaben, Regenstreifen | alle 5 Minuten |
 | `oben.svg` | Orte, Standortmarke, Entfernungsringe, Maßstab | nur bei geänderten Optionen |
 
@@ -78,12 +95,57 @@ eingestellt war (`image.regenradar_complete_image`, `image.regenradar_rain_layer
 > du deinen Standort nicht teilen möchtest. Ein neuer Schlüssel entsteht, wenn du die
 > Integration entfernst und neu hinzufügst.
 
+## Datenaktualisierung
+
+* Der DWD veröffentlicht alle 5 Minuten ein neues Produkt, meist 2½–6 Minuten nach der
+  Messzeit. Die Integration fragt erst ab Messzeit + 7½ Minuten nach, danach höchstens
+  alle 30 Sekunden per bedingter Anfrage (`If-Modified-Since`), bis das neue Produkt da ist.
+* Bei einem neuen Produkt werden Regenebene und Gesamtbild neu berechnet. Die festen
+  Kartenebenen entstehen nur beim Start und nach geänderten Optionen.
+* Zwischengespeichert werden die letzte Radardatei, Höhenkacheln, Flussdaten und
+  Kartenebenen im Cache-Ordner von Home Assistant (nicht in Backups).
+
+## Bekannte Einschränkungen
+
+* Nur für Standorte im DWD-Radarkomposit (Deutschland und Randgebiete).
+* Schraffierte Flächen zeigen, wo keine Radardaten oder keine Vorhersage vorliegen. Am
+  Rand des Komposits wandert dieser Bereich mit der Zeit, weil die Vorhersage die
+  Niederschläge verschiebt und von außen keine Daten nachkommen.
+* Uhrzeiten werden immer in deutscher Zeit (MEZ/MESZ) angezeigt.
+* *Automatisch* richtet sich nach Browser/Betriebssystem, nicht nach dem in Home Assistant
+  gewählten Design.
+
+## Fehlerbehebung
+
+* **Integration bleibt bei „Wird erneut versucht“:** Höhen- oder Flussdaten konnten beim
+  ersten Start nicht geladen werden. Home Assistant versucht es automatisch erneut. Prüfe
+  den Internetzugang von Home Assistant.
+* **Bild ist veraltet:** Unter Einstellungen → Geräte & Dienste → Regenradar →
+  ⋮ → *Diagnose herunterladen* stehen Produktzeit, nächste Abfrage und letzte Fehler.
+* **Feste Ebenen fehlen in der Karte:** Die Adressen (`url_unten`, `url_oben`) haben
+  sich geändert, weil die Integration neu hinzugefügt wurde. Neue Adressen aus den
+  Attributen übernehmen.
+
+## Entfernen
+
+Einstellungen → Geräte & Dienste → Regenradar → ⋮ → *Löschen*. Danach in HACS
+„Regenradar (DWD)“ entfernen und Home Assistant neu starten. Der Cache-Ordner
+`regenradar` im Cache-Verzeichnis von Home Assistant kann gelöscht werden.
+
 ## Entwicklung
 
-`tools/render.py` erzeugt die Ebenen ohne Home Assistant:
+`tools/render.py` erzeugt die Ebenen ohne Home Assistant (`--compact` und `--theme`
+wie in der Integration):
 
 ```
-python tools/render.py --lat 50.11 --lon 8.68 --out out
+python tools/render.py --lat 50.11 --lon 8.68 --compact --theme dark --out out
+```
+
+Tests (benötigen `pytest-homeassistant-custom-component`, laufen auch in GitHub Actions):
+
+```
+pip install -r requirements_test.txt
+python -m pytest
 ```
 
 ## Datenquellen und Lizenzen

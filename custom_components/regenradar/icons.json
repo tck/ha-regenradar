@@ -1,0 +1,8 @@
+{
+  "entity": {
+    "image": {
+      "komplett": { "default": "mdi:weather-pouring" },
+      "regen": { "default": "mdi:layers-outline" }
+    }
+  }
+}

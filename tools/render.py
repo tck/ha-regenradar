@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "custom_components", "regenradar"))
 
 from core import wn  # noqa: E402
 from core.projection import inside_composite  # noqa: E402
-from core.render import Renderer  # noqa: E402
+from core.render import THEMES, Renderer  # noqa: E402
 
 
 def main() -> int:
@@ -28,6 +28,8 @@ def main() -> int:
     ap.add_argument("--out", default="out")
     ap.add_argument("--cache", default=os.path.join(ROOT, ".cache"))
     ap.add_argument("--file")
+    ap.add_argument("--compact", action="store_true", help="kompakte Kopf-/Fußzeile (wie in Home Assistant)")
+    ap.add_argument("--theme", choices=THEMES, default="light")
     a = ap.parse_args()
     if not inside_composite(a.lat, a.lon):
         print("Standort außerhalb des DWD-Radarkomposits", file=sys.stderr)
@@ -35,7 +37,8 @@ def main() -> int:
 
     t0 = time.time()
     r = Renderer(a.lat, a.lon, a.size, a.scale, a.frame_ms,
-                 os.path.join(ROOT, "custom_components", "regenradar", "data"), a.cache)
+                 os.path.join(ROOT, "custom_components", "regenradar", "data"), a.cache,
+                 compact=a.compact, theme=a.theme)
     if a.file:
         files = wn.load_files(a.file)
     else:

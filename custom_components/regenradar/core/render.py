@@ -7,6 +7,10 @@ außer "unten"), damit die unveränderlichen Teile nicht bei jeder Aktualisierun
   regen  – Regenflächen je Zeitschritt, Zeitangaben, Regenstreifen, Fehlgebiet-Hinweis
   oben   – Orte, Standortmarke, Entfernungsringe, Maßstab, Rahmen
   komplett – alles in einer Datei
+
+Farbschema: Alle themenabhängigen Elemente tragen CSS-Klassen. Die hellen Farben stehen
+als Attribute im SVG, das dunkle Schema überschreibt sie per <style> – fest ("dark") oder
+abhängig von der Hell/Dunkel-Einstellung des Betrachters ("auto", prefers-color-scheme).
 """
 from __future__ import annotations
 
@@ -30,14 +34,31 @@ LEVELS: dict[int, str] = {
     1: "#a4fafc", 10: "#54cafc", 19: "#2caefc", 28: "#3432fc",
     37: "#9c329c", 46: "#9c02fc", 55: "#fc02fc", 65: "#fc0204",
 }
-TERRAIN_BANDS: dict[int, str] = {
-    100: "#e4ecd6", 200: "#e9efd4", 300: "#eef0d1", 400: "#f1edcc",
-    500: "#f1e7c4", 600: "#efe0bb", 800: "#ead6af", 1000: "#e4cba3",
-    1200: "#ddc099", 1500: "#d5b58f", 2000: "#e4ddd6", 2500: "#efecea", 3000: "#f9f9f9",
+# Höhenstufe -> (hell, dunkel)
+TERRAIN_BANDS: dict[int, tuple[str, str]] = {
+    100: ("#e4ecd6", "#283024"), 200: ("#e9efd4", "#2c3225"), 300: ("#eef0d1", "#303426"),
+    400: ("#f1edcc", "#343527"), 500: ("#f1e7c4", "#383528"), 600: ("#efe0bb", "#3c3629"),
+    800: ("#ead6af", "#41372a"), 1000: ("#e4cba3", "#46382b"), 1200: ("#ddc099", "#4b3a2d"),
+    1500: ("#d5b58f", "#513d30"), 2000: ("#e4ddd6", "#5a5450"), 2500: ("#efecea", "#6a6663"),
+    3000: ("#f9f9f9", "#7a7876"),
 }
+DARK_CSS = (
+    ".bg{fill:#1c1c1e}.tx{fill:#e5e7eb}.mu{fill:#9ca3af}.fa{fill:#7c838f}"
+    ".sb{fill:#2c2c2e}.ax{stroke:#6b7280}.axt{fill:#7c838f}.dry{fill:#4b5563}"
+    ".an{fill:#34d399}.fc{fill:#fbbf24}"
+    ".mb{fill:#252a21}.cl{stroke:#a89a80;stroke-opacity:.22}"
+    ".st{stroke:#8f8597}.bh{stroke:#000;stroke-opacity:.45}.bd{stroke:#b8a6c0}"
+    ".lk{fill:#1f3a52;stroke:#3d6d96}.rv{stroke:#3f7fb8}"
+    ".ct{fill:#e5e7eb;stroke:#111318}"
+    ".rg{stroke:#d1d5db}.rgt{fill:#d1d5db}.mh{stroke:#1c1c1e}"
+    ".sbx{fill:#1c1c1e}.sbl{stroke:#e5e7eb}.fr{stroke:#4b5563}.rn{opacity:.85}"
+    ".lb{stroke:#1c1c1e}"
+    + "".join(f".t{k}{{fill:{dark}}}" for k, (_, dark) in enumerate(TERRAIN_BANDS.values()))
+)
+THEMES = ("auto", "light", "dark")
 MARGIN = 12
 LAYOUT_FRAMES = 25  # Layout unabhängig von der tatsächlichen Bildanzahl (feste Ebenen)
-MAP_CACHE_VERSION = "py1"
+MAP_CACHE_VERSION = "py2"
 DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 ATTRIBUTION = [
     "Quelle: Deutscher Wetterdienst (WN)",
@@ -47,6 +68,8 @@ ATTRIBUTION = [
 ]
 NODATA_LABEL = "keine Daten / keine Vorhersage möglich"
 FONT = "Segoe UI, Helvetica, Arial, sans-serif"
+COLOR_ANALYSIS = "#047857"
+COLOR_FORECAST = "#b45309"
 
 
 def esc(s: str) -> str:
@@ -105,6 +128,13 @@ def fmt_rate(r: float | None) -> str:
     return (f"{r:.1f}" if r < 10 else f"{r:.0f}").replace(".", ",") + " mm/h"
 
 
+def fmt_level_rate(dbz: int) -> str:
+    """Regenrate einer Farbstufe für die Legende (0,04 · 0,2 · 2 · 27 …)."""
+    r = rate(dbz)
+    s = f"{r:.2f}" if r < 0.1 else (f"{r:.1f}" if r < 1 else f"{r:.0f}")
+    return s.replace(".", ",")
+
+
 def local_time(t: datetime) -> tuple[datetime, str]:
     """UTC -> deutsche Ortszeit (MEZ/MESZ nach EU-Regel), ohne Zeitzonendatenbank."""
     t = t.astimezone(timezone.utc)
@@ -130,7 +160,12 @@ class Renderer:
         frame_ms: int = 500,
         data_dir: str = ".",
         cache_dir: str = "./cache",
+        *,
+        compact: bool = False,
+        theme: str = "light",
     ) -> None:
+        if theme not in THEMES:
+            raise ValueError(f"Unbekanntes Farbschema {theme!r}")
         self.lat = lat
         self.lon = lon
         self.size = float(size_km)
@@ -138,11 +173,13 @@ class Renderer:
         self.frame_ms = int(frame_ms)
         self.data_dir = data_dir
         self.cache_dir = cache_dir
+        self.compact = compact
+        self.theme = theme
         ic, jc = to_grid(lat, lon)
         self.imin = ic - self.size / 2
         self.jmin = jc - self.size / 2
         self.px = int(round(self.size * self.scale))
-        self.hl = self._header_layout(LAYOUT_FRAMES)
+        self.hl = self._header_compact() if compact else self._header_layout(LAYOUT_FRAMES)
         self.head = self.hl["height"]
         self.legend_h = self._legend(0, None)[1]
         self.W = self.px
@@ -206,19 +243,19 @@ class Renderer:
             return self.xy(i0 + p[0] * step, j0 + p[1] * step)
 
         bands = contour.contour_levels(dem, list(TERRAIN_BANDS))
-        s = [f'<g id="gelaende"><rect width="{self.px}" height="{self.px}" fill="#dfe8d4"/>']
+        s = [f'<g id="gelaende"><rect class="mb" width="{self.px}" height="{self.px}" fill="#dfe8d4"/>']
         lines = []
-        for h, color in TERRAIN_BANDS.items():
+        for k, (h, (color, _)) in enumerate(TERRAIN_BANDS.items()):
             rings = bands[h]
             if not rings:
                 continue
             d = contour.path_data(rings, tf, 0.5, 0.3, 2)
             if not d:
                 continue
-            s.append(f'<path fill="{color}" fill-rule="evenodd" d="{d}"/>')
+            s.append(f'<path class="t{k}" fill="{color}" fill-rule="evenodd" d="{d}"/>')
             w = 0.7 if h % 500 == 0 else 0.4
             lines.append(f'<path stroke-width="{w}" d="{d}"/>')
-        s.append('<g fill="none" stroke="#a8977a" stroke-opacity="0.45">' + "".join(lines) + "</g></g>")
+        s.append('<g class="cl" fill="none" stroke="#a8977a" stroke-opacity="0.45">' + "".join(lines) + "</g></g>")
         return "".join(s)
 
     def _clip_line(self, coords, pad: float = 10) -> list[list[tuple[float, float]]]:
@@ -284,7 +321,8 @@ class Renderer:
                 d += contour.poly(pts, True)
             if d:
                 lakes.append(f'<path d="{d}"/>')
-        s = ['<g id="gewaesser"><g fill="#b3d3ec" stroke="#6fa6d6" stroke-width="0.6" fill-rule="evenodd">' + "".join(lakes) + "</g>"]
+        s = ['<g id="gewaesser"><g class="lk" fill="#b3d3ec" stroke="#6fa6d6" stroke-width="0.6" fill-rule="evenodd">'
+             + "".join(lakes) + "</g>"]
         by_width: dict[str, list[str]] = {}
         osm = self._osm_rivers()
         rivers = base["rivers"]
@@ -308,7 +346,8 @@ class Renderer:
             for part in self._clip_line(r["c"]):
                 by_width.setdefault(w, []).append(contour.poly(contour.chaikin(part, 1, False), False))
         for w, ds in by_width.items():
-            s.append(f'<path fill="none" stroke="#5b9bd5" stroke-width="{w}" stroke-linejoin="round" stroke-linecap="round" d="{"".join(ds)}"/>')
+            s.append(f'<path class="rv" fill="none" stroke="#5b9bd5" stroke-width="{w}" stroke-linejoin="round" '
+                     f'stroke-linecap="round" d="{"".join(ds)}"/>')
         return "".join(s) + "</g>"
 
     def _border_layer(self, base: dict) -> str:
@@ -316,10 +355,10 @@ class Renderer:
         borders = "".join(contour.poly(p, False) for l in base["borders"] for p in self._clip_line(l))
         s = ['<g id="grenzen" fill="none" stroke-linejoin="round">']
         if states:
-            s.append(f'<path stroke="#8a7d8f" stroke-width="0.8" stroke-dasharray="5 3" d="{states}"/>')
+            s.append(f'<path class="st" stroke="#8a7d8f" stroke-width="0.8" stroke-dasharray="5 3" d="{states}"/>')
         if borders:
-            s.append(f'<path stroke="#ffffff" stroke-opacity="0.7" stroke-width="3.5" d="{borders}"/>')
-            s.append(f'<path stroke="#6b5873" stroke-width="1.4" stroke-dasharray="8 3 2 3" d="{borders}"/>')
+            s.append(f'<path class="bh" stroke="#ffffff" stroke-opacity="0.7" stroke-width="3.5" d="{borders}"/>')
+            s.append(f'<path class="bd" stroke="#6b5873" stroke-width="1.4" stroke-dasharray="8 3 2 3" d="{borders}"/>')
         return "".join(s) + "</g>"
 
     def _city_layer(self, base: dict) -> str:
@@ -365,7 +404,7 @@ class Renderer:
             anchor = f' text-anchor="{ok[4]}"' if ok[4] != "start" else ""
             weight = ' font-weight="600"' if big else ""
             out.append(f'<text x="{ok[5]:.1f}" y="{ok[6]:.1f}" font-size="{fs}"{anchor}{weight}>{esc(name)}</text>')
-        return ('<g id="orte" fill="#2b2b33" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round" '
+        return ('<g id="orte" class="ct" fill="#2b2b33" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round" '
                 'paint-order="stroke">' + "".join(out) + "</g>")
 
     # ------------------------------------------------------------ Radar
@@ -392,7 +431,7 @@ class Renderer:
             if d:
                 g.append(f'<path fill="{color}" fill-rule="evenodd" d="{d}"/>')
         if g:
-            s.append('<g opacity="0.78">' + "".join(g) + "</g>")
+            s.append('<g class="rn" opacity="0.78">' + "".join(g) + "</g>")
         return "".join(s)
 
     def _any_nodata_visible(self, frames: list[Frame], ci0: int, cj0: int) -> bool:
@@ -442,9 +481,10 @@ class Renderer:
     # ------------------------------------------------------------ Layout
 
     def _header_layout(self, n: int) -> dict:
+        """Ausführliche Kopfzeile: Titel links, Zeit und Regenstreifen rechts."""
         W, M, f = self.px, MARGIN, self.font_factor()
         L: dict = {"titleFs": 15 * f, "subFs": 11 * f, "timeFs": 15 * f, "kindFs": 10.5 * f,
-                   "infoFs": 9.5 * f, "chartH": round(26 * f)}
+                   "infoFs": 9.5 * f, "chartH": round(26 * f), "longTime": True}
         sub_parts = [self.fmt_coord(), f"{self.size:g} × {self.size:g} km", "Radarkomposit + Nowcast (DWD WN)"]
         time_w = tw("Mi 29.12.2026 21:15 MESZ", L["timeFs"], True)
         kind_w = tw("Vorhersage +120 min", L["kindFs"])
@@ -457,7 +497,7 @@ class Renderer:
         if left_max >= max(title_w, 150):
             L["sub"] = wrap(sub_parts, L["subFs"], left_max)
             L["subY"] = L["titleY"] + 4 + line_h
-            L["anchor"] = "end"
+            L["timeAnchor"] = L["kindAnchor"] = "end"
             L["timeX"] = L["kindX"] = W - M
             L["timeY"] = L["titleY"]
             L["kindY"] = L["timeY"] + L["kindFs"] * 1.3
@@ -468,7 +508,7 @@ class Renderer:
             L["sub"] = wrap(sub_parts, L["subFs"], W - 2 * M)
             L["subY"] = L["titleY"] + 4 + line_h
             last_sub = L["subY"] + (len(L["sub"]) - 1) * line_h
-            L["anchor"] = "start"
+            L["timeAnchor"] = L["kindAnchor"] = "start"
             L["timeX"] = L["kindX"] = M
             L["timeY"] = last_sub + 8 + L["timeFs"]
             L["kindY"] = L["timeY"] + L["kindFs"] * 1.35
@@ -483,6 +523,28 @@ class Renderer:
         L["height"] = int(math.ceil(max(sub_bottom, L["sumY"]) + 9))
         return L
 
+    def _header_compact(self) -> dict:
+        """Kompakte Kopfzeile: Uhrzeit links, Analyse/Vorhersage rechts in einer Zeile,
+        darunter der Regenstreifen über die ganze Breite und die Standortwerte."""
+        W, M, f = self.px, MARGIN, self.font_factor()
+        L: dict = {"timeFs": 17 * f, "kindFs": 13 * f, "infoFs": 12 * f, "chartH": round(30 * f),
+                   "longTime": False, "sub": []}
+        L["timeX"] = M
+        L["kindX"] = W - M
+        L["timeAnchor"] = "start"
+        L["kindAnchor"] = "end"
+        L["timeY"] = L["kindY"] = 6 + L["timeFs"]
+        L["chartX"] = M
+        L["chartW"] = W - 2 * M
+        L["chartTop"] = L["timeY"] + 8
+        L["chartBot"] = L["chartTop"] + L["chartH"]
+        L["infoY"] = L["chartBot"] + L["infoFs"] * 1.4
+        info_w = tw("Standort: < 0,1 mm/h", L["infoFs"], True) + 16 + tw("Summe 2 h ≥ 99,9 mm", L["infoFs"])
+        L["sumAnchorEnd"] = info_w <= L["chartW"]
+        L["sumY"] = L["infoY"] if L["sumAnchorEnd"] else L["infoY"] + L["infoFs"] * 1.3
+        L["height"] = int(math.ceil(L["sumY"] + 8))
+        return L
+
     def _legend(self, top: float, part: str | None) -> tuple[str, int]:
         """Legende. part=None: nur Höhe; 'static': feste Teile; 'nodata': nur Fehlgebiet-Eintrag.
 
@@ -491,43 +553,54 @@ class Renderer:
         """
         M, f = MARGIN, self.font_factor()
         avail = self.px - 2 * M
-        fs_t, fs1, fs2, fs_n, fs_a = 11 * f, 10 * f, 9.5 * f, 9 * f, 8.5 * f
+        fs_n, fs_a = 9 * f, 8.5 * f
         s: list[str] = []
-        title = "Niederschlagsintensität (Radarreflektivität)"
-        if tw(title, fs_t, True) > avail:
-            title = "Niederschlagsintensität"
-        y = 12 + fs_t
-        s.append(f'<text x="0" y="{y:.1f}" font-size="{fs_t:.1f}" font-weight="600" fill="#1f2937">{esc(title)}</text>')
-        y += 7
-        need = max(tw("≥ 65 dBZ", fs1), tw("≈ 0,04 mm/h", fs2)) + 6
+        if self.compact:
+            # nur Farbbalken mit Regenrate, ohne Überschrift und Reflektivität
+            fs1 = 10.5 * f
+            box_h = 8
+            y = 10.0
+            need = tw("≥ 0,04 mm/h", fs1) + 6
+            labels = [(f"≥ {fmt_level_rate(dbz)} mm/h", None) for dbz in LEVELS]
+            row_h = box_h + 1.3 * fs1 + 8
+        else:
+            fs_t, fs1, fs2 = 11 * f, 10 * f, 9.5 * f
+            box_h = 14
+            title = "Niederschlagsintensität (Radarreflektivität)"
+            if tw(title, fs_t, True) > avail:
+                title = "Niederschlagsintensität"
+            y = 12 + fs_t
+            s.append(f'<text class="tx" x="0" y="{y:.1f}" font-size="{fs_t:.1f}" font-weight="600" fill="#1f2937">{esc(title)}</text>')
+            y += 7
+            need = max(tw("≥ 65 dBZ", fs1), tw("≈ 0,04 mm/h", fs2)) + 6
+            labels = [(f"≥ {dbz} dBZ", f"≈ {fmt_level_rate(dbz)} mm/h") for dbz in LEVELS]
+            row_h = box_h + 2.4 * fs1 + 8
         cols = 2
         for cc in (8, 4, 2):
             if avail / cc >= need:
                 cols = cc
                 break
         box_w = avail / cols
-        row_h = 14 + 2.4 * fs1 + 8
-        for k, (dbz, color) in enumerate(LEVELS.items()):
+        for k, ((label1, label2), color) in enumerate(zip(labels, LEVELS.values())):
             x = (k % cols) * box_w
             by = y + (k // cols) * row_h
-            mmh = rate(dbz)
-            mm = (f"{mmh:.2f}" if mmh < 0.1 else f"{mmh:.1f}") if mmh < 1 else f"{mmh:.0f}"
-            s.append(f'<rect x="{x:.1f}" y="{by:.1f}" width="{box_w:.1f}" height="14" fill="{color}" fill-opacity="0.78" stroke="#ffffff"/>')
-            s.append(f'<text x="{x + 2:.1f}" y="{by + 14 + 1.2 * fs1:.1f}" font-size="{fs1:.1f}" fill="#1f2937">≥ {dbz} dBZ</text>')
-            s.append(f'<text x="{x + 2:.1f}" y="{by + 14 + 1.2 * fs1 + 1.25 * fs2:.1f}" font-size="{fs2:.1f}" fill="#6b7280">≈ {esc(mm.replace(".", ","))} mm/h</text>')
+            s.append(f'<rect class="lb" x="{x:.1f}" y="{by:.1f}" width="{box_w:.1f}" height="{box_h}" fill="{color}" fill-opacity="0.78" stroke="#ffffff"/>')
+            s.append(f'<text class="tx" x="{x + 2:.1f}" y="{by + box_h + 1.2 * fs1:.1f}" font-size="{fs1:.1f}" fill="#1f2937">{esc(label1)}</text>')
+            if label2:
+                s.append(f'<text class="mu" x="{x + 2:.1f}" y="{by + box_h + 1.2 * fs1 + 1.25 * fs2:.1f}" font-size="{fs2:.1f}" fill="#6b7280">{esc(label2)}</text>')
         y += math.ceil(len(LEVELS) / cols) * row_h - 2
         nodata = (f'<rect x="0" y="{y:.1f}" width="10" height="10" fill="url(#keineDaten)"/>'
-                  f'<text x="14" y="{y + 9:.1f}" font-size="{fs_n:.1f}" fill="#6b7280">{esc(NODATA_LABEL)}</text>')
+                  f'<text class="mu" x="14" y="{y + 9:.1f}" font-size="{fs_n:.1f}" fill="#6b7280">{esc(NODATA_LABEL)}</text>')
         beside_w = avail - 14 - tw(NODATA_LABEL, fs_n) - 16
         one = " · ".join(ATTRIBUTION)
         if tw(one, fs_a) <= beside_w:
-            s.append(f'<text x="{avail:.1f}" y="{y + 9:.1f}" font-size="{fs_a:.1f}" text-anchor="end" fill="#9ca3af">{esc(one)}</text>')
+            s.append(f'<text class="fa" x="{avail:.1f}" y="{y + 9:.1f}" font-size="{fs_a:.1f}" text-anchor="end" fill="#9ca3af">{esc(one)}</text>')
             y += 10
         else:
             y += 10
             for line in wrap(ATTRIBUTION, fs_a, avail):
                 y += fs_a * 1.35
-                s.append(f'<text x="0" y="{y:.1f}" font-size="{fs_a:.1f}" fill="#9ca3af">{esc(line)}</text>')
+                s.append(f'<text class="fa" x="0" y="{y:.1f}" font-size="{fs_a:.1f}" fill="#9ca3af">{esc(line)}</text>')
         height = int(math.ceil(y + 10))
         body = nodata if part == "nodata" else "".join(s)
         return f'<g transform="translate({M} {top:.1f})">{body}</g>', height
@@ -556,18 +629,19 @@ class Renderer:
     def _frag_unten(self) -> tuple[str, str]:
         hl, M, W = self.hl, MARGIN, self.W
         defs = f'<clipPath id="karteU"><rect width="{W}" height="{self.px}"/></clipPath>'
-        body = [f'<rect width="{W}" height="{self.H}" fill="#ffffff"/>',
-                f'<g transform="translate(0 {self.head})" clip-path="url(#karteU)">{self.map_layers()["below"]}</g>',
-                f'<text x="{M}" y="{hl["titleY"]:.1f}" font-size="{hl["titleFs"]:.1f}" font-weight="700" fill="#1f2937">Regenradar</text>']
-        for k, line in enumerate(hl["sub"]):
-            body.append(f'<text x="{M}" y="{hl["subY"] + k * hl["subFs"] * 1.3:.1f}" font-size="{hl["subFs"]:.1f}" fill="#6b7280">{esc(line)}</text>')
+        body = [f'<rect class="bg" width="{W}" height="{self.H}" fill="#ffffff"/>',
+                f'<g transform="translate(0 {self.head})" clip-path="url(#karteU)">{self.map_layers()["below"]}</g>']
+        if not self.compact:
+            body.append(f'<text class="tx" x="{M}" y="{hl["titleY"]:.1f}" font-size="{hl["titleFs"]:.1f}" font-weight="700" fill="#1f2937">Regenradar</text>')
+            for k, line in enumerate(hl["sub"]):
+                body.append(f'<text class="mu" x="{M}" y="{hl["subY"] + k * hl["subFs"] * 1.3:.1f}" font-size="{hl["subFs"]:.1f}" fill="#6b7280">{esc(line)}</text>')
         body.append(self._legend(self.head + self.px, "static")[0])
         return defs, "".join(body)
 
     def _frag_oben(self) -> tuple[str, str]:
         defs = f'<clipPath id="karteO"><rect width="{self.W}" height="{self.px}"/></clipPath>'
         body = (f'<g transform="translate(0 {self.head})" clip-path="url(#karteO)">{self._overlay()}{self.map_layers()["above"]}</g>'
-                f'<rect y="{self.head}" width="{self.W}" height="{self.px}" fill="none" stroke="#9aa0a6" stroke-width="1"/>')
+                f'<rect class="fr" y="{self.head}" width="{self.W}" height="{self.px}" fill="none" stroke="#9aa0a6" stroke-width="1"/>')
         return defs, body
 
     def _frag_regen(self, frames: list[Frame]) -> tuple[str, str]:
@@ -586,32 +660,36 @@ class Renderer:
         rates = self.location_rates(frames, ci0, cj0)
         tick = hl["chartW"] / n
         for k, f in enumerate(frames):
-            color = "#047857" if f.forecast == 0 else "#b45309"
+            cls, color = ("an", COLOR_ANALYSIS) if f.forecast == 0 else ("fc", COLOR_FORECAST)
             x = hl["chartX"] + k * tick
             body.append(
                 f'<g visibility="{self._vis(k)}">{self._anim(k, n)}'
-                f'<rect x="{x:.1f}" y="{hl["chartTop"]:.1f}" width="{tick:.1f}" height="{hl["chartH"]:.1f}" fill="{color}" fill-opacity="0.18"/>'
-                f'<rect x="{x:.1f}" y="{hl["chartBot"]:.1f}" width="{tick:.1f}" height="3" fill="{color}"/></g>'
+                f'<rect class="{cls}" x="{x:.1f}" y="{hl["chartTop"]:.1f}" width="{tick:.1f}" height="{hl["chartH"]:.1f}" fill="{color}" fill-opacity="0.18"/>'
+                f'<rect class="{cls}" x="{x:.1f}" y="{hl["chartBot"]:.1f}" width="{tick:.1f}" height="3" fill="{color}"/></g>'
             )
         body.append(self._rain_bars(rates, frames, tick))
         if hl["sumAnchorEnd"]:
             sx = f' x="{hl["chartX"] + hl["chartW"]:.1f}" text-anchor="end"'
         else:
             sx = f' x="{hl["chartX"]:.1f}"'
-        body.append(f'<text{sx} y="{hl["sumY"]:.1f}" font-size="{hl["infoFs"]:.1f}" fill="#4b5563">{esc(self.sum_text(rates, frames))}</text>')
+        body.append(f'<text class="mu"{sx} y="{hl["sumY"]:.1f}" font-size="{hl["infoFs"]:.1f}" fill="#4b5563">{esc(self.sum_text(rates, frames))}</text>')
 
         # Zeitangaben
-        anchor = ' text-anchor="end"' if hl["anchor"] == "end" else ""
+        t_anchor = ' text-anchor="end"' if hl["timeAnchor"] == "end" else ""
+        k_anchor = ' text-anchor="end"' if hl["kindAnchor"] == "end" else ""
         for k, f in enumerate(frames):
             lt, zone = local_time(f.time + timedelta(minutes=f.forecast))
-            label = f"{DAYS[lt.weekday()]} {lt:%d.%m.%Y %H:%M} {zone}"
+            if hl["longTime"]:
+                label = f"{DAYS[lt.weekday()]} {lt:%d.%m.%Y %H:%M} {zone}"
+            else:
+                label = f"{lt:%H:%M} {zone}"
             kind = "Analyse" if f.forecast == 0 else f"Vorhersage +{f.forecast} min"
-            color = "#047857" if f.forecast == 0 else "#b45309"
+            cls, color = ("an", COLOR_ANALYSIS) if f.forecast == 0 else ("fc", COLOR_FORECAST)
             body.append(
                 f'<g visibility="{self._vis(k)}">{self._anim(k, n)}'
-                f'<text x="{hl["timeX"]:.1f}" y="{hl["timeY"]:.1f}" font-size="{hl["timeFs"]:.1f}" font-weight="600"{anchor} fill="#1f2937">{esc(label)}</text>'
-                f'<text x="{hl["kindX"]:.1f}" y="{hl["kindY"]:.1f}" font-size="{hl["kindFs"]:.1f}"{anchor} fill="{color}">{esc(kind)}</text>'
-                f'<text x="{hl["chartX"]:.1f}" y="{hl["infoY"]:.1f}" font-size="{hl["infoFs"]:.1f}" font-weight="600" fill="#1f2937">Standort: {esc(fmt_rate(rates[k]))}</text></g>'
+                f'<text class="tx" x="{hl["timeX"]:.1f}" y="{hl["timeY"]:.1f}" font-size="{hl["timeFs"]:.1f}" font-weight="600"{t_anchor} fill="#1f2937">{esc(label)}</text>'
+                f'<text class="{cls}" x="{hl["kindX"]:.1f}" y="{hl["kindY"]:.1f}" font-size="{hl["kindFs"]:.1f}"{k_anchor} fill="{color}">{esc(kind)}</text>'
+                f'<text class="tx" x="{hl["chartX"]:.1f}" y="{hl["infoY"]:.1f}" font-size="{hl["infoFs"]:.1f}" font-weight="600" fill="#1f2937">Standort: {esc(fmt_rate(rates[k]))}</text></g>'
             )
         if self._any_nodata_visible(frames, ci0, cj0):
             body.append(self._legend(self.head + self.px, "nodata")[0])
@@ -623,12 +701,12 @@ class Renderer:
         gap = 1.5 if t > 5 else 0.5
         lab_fs = 7.5 * hl["infoFs"] / 9.5
         s = ['<g id="regenstreifen">',
-             f'<rect x="{x0:.1f}" y="{top:.1f}" width="{hl["chartW"]:.1f}" height="{H:.1f}" fill="#f3f4f6"/>']
+             f'<rect class="sb" x="{x0:.1f}" y="{top:.1f}" width="{hl["chartW"]:.1f}" height="{H:.1f}" fill="#f3f4f6"/>']
         for k, f in enumerate(frames):
             if k > 0 and f.forecast % 60 == 0:
                 x = x0 + k * t
-                s.append(f'<line x1="{x:.1f}" y1="{top:.1f}" x2="{x:.1f}" y2="{bot:.1f}" stroke="#9ca3af" stroke-width="0.6" stroke-dasharray="2 2"/>')
-                s.append(f'<text x="{x + 2:.1f}" y="{top + 8 * hl["infoFs"] / 9.5:.1f}" font-size="{lab_fs:.1f}" fill="#9ca3af">+{f.forecast // 60} h</text>')
+                s.append(f'<line class="ax" x1="{x:.1f}" y1="{top:.1f}" x2="{x:.1f}" y2="{bot:.1f}" stroke="#9ca3af" stroke-width="0.6" stroke-dasharray="2 2"/>')
+                s.append(f'<text class="axt" x="{x + 2:.1f}" y="{top + 8 * hl["infoFs"] / 9.5:.1f}" font-size="{lab_fs:.1f}" fill="#9ca3af">+{f.forecast // 60} h</text>')
         levels = list(LEVELS)
         for k, r in enumerate(rates):
             x = x0 + k * t + gap / 2
@@ -637,7 +715,7 @@ class Renderer:
                 s.append(f'<rect x="{x:.1f}" y="{top:.1f}" width="{w:.1f}" height="{H:.1f}" fill="url(#keineDaten)"/>')
                 continue
             if r <= 0:
-                s.append(f'<rect x="{x:.1f}" y="{bot - 1.5:.1f}" width="{w:.1f}" height="1.5" fill="#d1d5db"/>')
+                s.append(f'<rect class="dry" x="{x:.1f}" y="{bot - 1.5:.1f}" width="{w:.1f}" height="1.5" fill="#d1d5db"/>')
                 continue
             frac = math.log10(r / 0.04) / math.log10(100 / 0.04)
             h = max(2.5, min(1.0, max(0.0, frac)) * H)
@@ -647,7 +725,7 @@ class Renderer:
                 if dbz >= lv:
                     color = LEVELS[lv]
             s.append(f'<rect x="{x:.1f}" y="{bot - h:.1f}" width="{w:.1f}" height="{h:.1f}" rx="0.8" fill="{color}"/>')
-        s.append(f'<line x1="{x0:.1f}" y1="{bot:.1f}" x2="{x0 + hl["chartW"]:.1f}" y2="{bot:.1f}" stroke="#9ca3af" stroke-width="0.8"/>')
+        s.append(f'<line class="ax" x1="{x0:.1f}" y1="{bot:.1f}" x2="{x0 + hl["chartW"]:.1f}" y2="{bot:.1f}" stroke="#9ca3af" stroke-width="0.8"/>')
         return "".join(s) + "</g>"
 
     def _overlay(self) -> str:
@@ -657,10 +735,10 @@ class Renderer:
         km = step
         while km <= self.size / 2 * 0.95:
             r = km * self.scale
-            s.append(f'<circle cx="{c:.1f}" cy="{c:.1f}" r="{r:.1f}" stroke="#374151" stroke-opacity="0.35" stroke-width="0.8" stroke-dasharray="3 4"/>')
-            s.append(f'<text x="{c + 3:.1f}" y="{c - r - 3:.1f}" font-size="9" fill="#374151" fill-opacity="0.7" stroke="none">{fmt_num(km)} km</text>')
+            s.append(f'<circle class="rg" cx="{c:.1f}" cy="{c:.1f}" r="{r:.1f}" stroke="#374151" stroke-opacity="0.35" stroke-width="0.8" stroke-dasharray="3 4"/>')
+            s.append(f'<text class="rgt" x="{c + 3:.1f}" y="{c - r - 3:.1f}" font-size="9" fill="#374151" fill-opacity="0.7" stroke="none">{fmt_num(km)} km</text>')
             km += step
-        s.append(f'<circle cx="{c:.1f}" cy="{c:.1f}" r="7" stroke="#ffffff" stroke-width="4"/>')
+        s.append(f'<circle class="mh" cx="{c:.1f}" cy="{c:.1f}" r="7" stroke="#ffffff" stroke-width="4"/>')
         s.append(f'<circle cx="{c:.1f}" cy="{c:.1f}" r="7" stroke="#dc2626" stroke-width="2"/>')
         s.append(f'<circle cx="{c:.1f}" cy="{c:.1f}" r="2" fill="#dc2626" stroke="none"/></g>')
         km = self.scale_bar_km()
@@ -669,20 +747,27 @@ class Renderer:
         box_w = max(length, tw(label, 10)) + 16
         x = self.px - 6 - box_w / 2 - length / 2
         y = self.px - 16
-        s.append(f'<g id="massstab"><rect x="{self.px - 6 - box_w:.1f}" y="{y - 14:.1f}" width="{box_w:.1f}" height="22" rx="3" fill="#ffffff" fill-opacity="0.8"/>')
-        s.append(f'<path d="M{x:.1f} {y:.1f}v4h{length:.1f}v-4" fill="none" stroke="#1f2937" stroke-width="1.5"/>')
-        s.append(f'<text x="{x + length / 2:.1f}" y="{y - 3:.1f}" font-size="10" text-anchor="middle" fill="#1f2937">{esc(label)}</text></g>')
+        s.append(f'<g id="massstab"><rect class="sbx" x="{self.px - 6 - box_w:.1f}" y="{y - 14:.1f}" width="{box_w:.1f}" height="22" rx="3" fill="#ffffff" fill-opacity="0.8"/>')
+        s.append(f'<path class="sbl" d="M{x:.1f} {y:.1f}v4h{length:.1f}v-4" fill="none" stroke="#1f2937" stroke-width="1.5"/>')
+        s.append(f'<text class="tx" x="{x + length / 2:.1f}" y="{y - 3:.1f}" font-size="10" text-anchor="middle" fill="#1f2937">{esc(label)}</text></g>')
         return "".join(s)
 
     # ------------------------------------------------------------ Dokumente
 
+    def _style(self) -> str:
+        if self.theme == "dark":
+            return f"<style>{DARK_CSS}</style>"
+        if self.theme == "auto":
+            return f"<style>@media (prefers-color-scheme: dark){{{DARK_CSS}}}</style>"
+        return ""
+
     def _doc(self, defs: str, body: str) -> str:
         return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.W}" height="{self.H}" '
                 f'viewBox="0 0 {self.W} {self.H}" font-family="{FONT}">'
-                f'<title>Regenradar</title><defs>{defs}</defs>{body}</svg>')
+                f'<title>Regenradar</title>{self._style()}<defs>{defs}</defs>{body}</svg>')
 
     def static_layers(self) -> dict[str, str]:
-        """Feste Ebenen 'unten' und 'oben' (ändern sich nur mit Standort/Größe/Maßstab)."""
+        """Feste Ebenen 'unten' und 'oben' (ändern sich nur mit Standort/Größe/Maßstab/Schema)."""
         return {"unten": self._doc(*self._frag_unten()), "oben": self._doc(*self._frag_oben())}
 
     def dynamic_layers(self, frames: list[Frame]) -> dict[str, str]:

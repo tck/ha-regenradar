@@ -12,7 +12,17 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import CONF_FRAME_MS, CONF_SCALE, CONF_SIZE, DEFAULT_FRAME_MS, DEFAULT_SCALE, DEFAULT_SIZE, DOMAIN
+from .const import (
+    CONF_FRAME_MS,
+    CONF_SCALE,
+    CONF_SIZE,
+    CONF_THEME,
+    DEFAULT_FRAME_MS,
+    DEFAULT_SCALE,
+    DEFAULT_SIZE,
+    DEFAULT_THEME,
+    DOMAIN,
+)
 from .core import wn
 from .core.render import Renderer
 
@@ -21,6 +31,8 @@ _LOGGER = logging.getLogger(__name__)
 MIN_INTERVAL = 30          # Sekunden
 MAX_INTERVAL = 10 * 60
 ERROR_INTERVAL = 2 * 60
+
+type RegenradarConfigEntry = ConfigEntry[RegenradarCoordinator]
 
 
 @dataclass
@@ -44,7 +56,9 @@ class RadarData:
 class RegenradarCoordinator(DataUpdateCoordinator[RadarData]):
     """Holt die Daten passend zum 5-Minuten-Takt des DWD und rendert nur bei neuen Produkten."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    config_entry: RegenradarConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: RegenradarConfigEntry) -> None:
         super().__init__(
             hass,
             _LOGGER,
@@ -56,8 +70,8 @@ class RegenradarCoordinator(DataUpdateCoordinator[RadarData]):
         # Zwischenspeicher (Radar-tar, Höhenkacheln, OSM-Flüsse, Kartenebenen) – nicht in .storage,
         # damit er nicht in jedes Backup wandert.
         cache_path = getattr(hass.config, "cache_path", None)
-        cache_dir = cache_path(DOMAIN) if callable(cache_path) else hass.config.path(".cache", DOMAIN)
-        self._radar_cache = os.path.join(cache_dir, "radar")
+        self.cache_dir = cache_path(DOMAIN) if callable(cache_path) else hass.config.path(".cache", DOMAIN)
+        self._radar_cache = os.path.join(self.cache_dir, "radar")
         self.renderer = Renderer(
             hass.config.latitude,
             hass.config.longitude,
@@ -65,9 +79,12 @@ class RegenradarCoordinator(DataUpdateCoordinator[RadarData]):
             float(opts.get(CONF_SCALE, DEFAULT_SCALE)),
             int(opts.get(CONF_FRAME_MS, DEFAULT_FRAME_MS)),
             os.path.join(os.path.dirname(__file__), "data"),
-            cache_dir,
+            self.cache_dir,
+            compact=True,
+            theme=opts.get(CONF_THEME, DEFAULT_THEME),
         )
         self.static: dict[str, Layer] = {}
+        self.last_fetch: wn.FetchResult | None = None
 
     async def async_prepare(self) -> None:
         """Feste Ebenen erzeugen (beim ersten Mal mit Download von Höhen- und Flussdaten)."""
@@ -86,7 +103,12 @@ class RegenradarCoordinator(DataUpdateCoordinator[RadarData]):
             result, data = await self.hass.async_add_executor_job(self._update, self.data)
         except Exception as err:  # noqa: BLE001 – Netzwerk-/Formatfehler gesammelt melden
             self.update_interval = timedelta(seconds=ERROR_INTERVAL)
-            raise UpdateFailed(f"Radardaten nicht verfügbar: {err}") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        self.last_fetch = result
         wait = result.next_check - time.time()
         self.update_interval = timedelta(seconds=min(MAX_INTERVAL, max(MIN_INTERVAL, wait)))
         return data

@@ -6,7 +6,7 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
@@ -14,33 +14,41 @@ from .const import (
     CONF_FRAME_MS,
     CONF_SCALE,
     CONF_SIZE,
+    CONF_THEME,
     CONF_TOKEN,
     DEFAULT_FRAME_MS,
     DEFAULT_SCALE,
     DEFAULT_SIZE,
+    DEFAULT_THEME,
     DOMAIN,
 )
 from .core.projection import inside_composite
+from .core.render import THEMES
+
+
+def _number(minimum: float, maximum: float, step: float, unit: str) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=minimum, max=maximum, step=step, unit_of_measurement=unit, mode=selector.NumberSelectorMode.BOX
+        )
+    )
 
 
 def _schema(defaults: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
-            vol.Required(CONF_SIZE, default=defaults.get(CONF_SIZE, DEFAULT_SIZE)): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=20, max=400, step=10, unit_of_measurement="km", mode=selector.NumberSelectorMode.BOX)
+            vol.Required(CONF_THEME, default=defaults.get(CONF_THEME, DEFAULT_THEME)): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=list(THEMES), translation_key=CONF_THEME)
             ),
-            vol.Required(CONF_SCALE, default=defaults.get(CONF_SCALE, DEFAULT_SCALE)): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=1, max=20, step=0.5, unit_of_measurement="px/km", mode=selector.NumberSelectorMode.BOX)
-            ),
-            vol.Required(CONF_FRAME_MS, default=defaults.get(CONF_FRAME_MS, DEFAULT_FRAME_MS)): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=100, max=5000, step=50, unit_of_measurement="ms", mode=selector.NumberSelectorMode.BOX)
-            ),
+            vol.Required(CONF_SIZE, default=defaults.get(CONF_SIZE, DEFAULT_SIZE)): _number(20, 400, 10, "km"),
+            vol.Required(CONF_SCALE, default=defaults.get(CONF_SCALE, DEFAULT_SCALE)): _number(1, 20, 0.5, "px/km"),
+            vol.Required(CONF_FRAME_MS, default=defaults.get(CONF_FRAME_MS, DEFAULT_FRAME_MS)): _number(100, 5000, 50, "ms"),
         }
     )
 
 
 class RegenradarConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Erstes Einrichten."""
+    """Erstes Einrichten (nur eine Instanz, siehe single_config_entry im Manifest)."""
 
     VERSION = 1
 
@@ -57,12 +65,12 @@ class RegenradarConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry) -> OptionsFlow:
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         return RegenradarOptionsFlow()
 
 
 class RegenradarOptionsFlow(OptionsFlow):
-    """Größe, Maßstab und Bilddauer nachträglich ändern."""
+    """Farbschema, Größe, Maßstab und Bilddauer nachträglich ändern."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
