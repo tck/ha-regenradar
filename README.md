@@ -11,12 +11,19 @@ vorhergesagten Menge am Standort und eine Legende.
 * Die Daten werden passend zum 5-Minuten-Takt des DWD abgerufen. Neu berechnet wird
   nur, wenn ein neues Produkt erscheint.
 
-## Installation (HACS, benutzerdefiniertes Repository)
+## Installation (Marketplace, benutzerdefiniertes Repository)
 
-1. HACS → ⋮ → *Benutzerdefinierte Repositories* →
+1. Einstellungen → Marketplace → ⋮ → *Benutzerdefinierte Repositories* →
    `https://github.com/tck/ha-regenradar`, Typ *Integration*.
-2. „Regenradar (DWD)“ installieren und Home Assistant neu starten.
+2. „Regenradar (DWD)“ herunterladen und Home Assistant neu starten.
 3. Einstellungen → Geräte & Dienste → *Integration hinzufügen* → „Regenradar (DWD)“.
+
+Vor Home Assistant 2026.11 hieß der Marketplace HACS und war eine eigene Erweiterung;
+dort funktioniert die Installation genauso.
+
+Neue Versionen erscheinen als GitHub-Release und damit als Update im Marketplace. Ein
+benutzerdefiniertes Repository liest der Marketplace von selbst nur etwa alle 48 Stunden
+neu ein. Früher geht es über ⋮ → *Informationen aktualisieren* beim Repository.
 
 Die erste Einrichtung dauert einige Sekunden. Dabei werden Höhendaten und Flüsse für den
 Ausschnitt einmalig geladen und zwischengespeichert.
@@ -128,8 +135,8 @@ eingestellt war (`image.regenradar_complete_image`, `image.regenradar_rain_layer
 
 ## Entfernen
 
-Einstellungen → Geräte & Dienste → Regenradar → ⋮ → *Löschen*. Danach in HACS
-„Regenradar (DWD)“ entfernen und Home Assistant neu starten. Der Cache-Ordner
+Einstellungen → Geräte & Dienste → Regenradar → ⋮ → *Löschen*. Danach im
+Marketplace „Regenradar (DWD)“ entfernen und Home Assistant neu starten. Der Cache-Ordner
 `regenradar` im Cache-Verzeichnis von Home Assistant kann gelöscht werden.
 
 ## Entwicklung
