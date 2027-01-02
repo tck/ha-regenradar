@@ -16,3 +16,4 @@ DEFAULT_THEME = "auto"
 
 LAYERS = ("unten", "regen", "oben", "komplett")
 VIEW_URL = "/api/regenradar/{token}/{layer}"
+CARD_URL = "/regenradar/regenradar-card.js"

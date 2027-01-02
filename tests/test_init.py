@@ -12,7 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.diagnostics import get_diagnostics_for_config_entry
 
-from custom_components.regenradar.const import CONF_TOKEN, DOMAIN
+from custom_components.regenradar.const import CARD_URL, CONF_TOKEN, DOMAIN
 from custom_components.regenradar.coordinator import Layer, RadarData, RegenradarCoordinator
 from custom_components.regenradar.core.wn import FetchResult
 
@@ -57,6 +57,15 @@ async def test_setup_creates_entities(hass: HomeAssistant, loaded_entry) -> None
         assert state.attributes["produktzeit"] == PRODUCT.isoformat()
     komplett = hass.states.get(registry.async_get_entity_id("image", DOMAIN, f"{loaded_entry.entry_id}_komplett"))
     assert komplett.attributes["url_unten"] == f"/api/regenradar/{TOKEN}/unten.svg"
+    assert komplett.attributes["url_regen"] == f"/api/regenradar/{TOKEN}/regen.svg"
+    assert komplett.attributes["url_oben"] == f"/api/regenradar/{TOKEN}/oben.svg"
+
+
+async def test_card_is_served(hass: HomeAssistant, loaded_entry, hass_client_no_auth) -> None:
+    client = await hass_client_no_auth()
+    resp = await client.get(CARD_URL)
+    assert resp.status == 200
+    assert 'customElements.define("regenradar-card"' in await resp.text()
 
 
 async def test_view_etag_and_token(hass: HomeAssistant, loaded_entry, hass_client_no_auth) -> None:

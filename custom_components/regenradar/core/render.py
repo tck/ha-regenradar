@@ -56,6 +56,13 @@ DARK_CSS = (
     + "".join(f".t{k}{{fill:{dark}}}" for k, (_, dark) in enumerate(TERRAIN_BANDS.values()))
 )
 THEMES = ("auto", "light", "dark")
+
+
+def _scoped_dark(scope: str) -> str:
+    """DARK_CSS mit vorangestelltem Selektor (jede Regel hat genau einen Selektor)."""
+    return "".join(f"{scope} {rule}}}" for rule in DARK_CSS.split("}") if rule)
+
+
 MARGIN = 12
 LAYOUT_FRAMES = 25  # Layout unabhängig von der tatsächlichen Bildanzahl (feste Ebenen)
 MAP_CACHE_VERSION = "py2"
@@ -758,13 +765,19 @@ class Renderer:
         if self.theme == "dark":
             return f"<style>{DARK_CSS}</style>"
         if self.theme == "auto":
-            return f"<style>@media (prefers-color-scheme: dark){{{DARK_CSS}}}</style>"
+            # Die Adresse kann das Schema vorgeben: ...svg#dark bzw. ...svg#light (die
+            # Dashboard-Karte folgt so dem HA-Design). Ohne Fragment gilt die
+            # Browser-/Systemeinstellung.
+            return (f"<style>{_scoped_dark('#dark:target')}"
+                    f"@media (prefers-color-scheme: dark){{{_scoped_dark('#light:not(:target) #dark')}}}"
+                    "</style>")
         return ""
 
     def _doc(self, defs: str, body: str) -> str:
         return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.W}" height="{self.H}" '
                 f'viewBox="0 0 {self.W} {self.H}" font-family="{FONT}">'
-                f'<title>Regenradar</title>{self._style()}<defs>{defs}</defs>{body}</svg>')
+                f'<title>Regenradar</title>{self._style()}'
+                f'<g id="light"><g id="dark"><defs>{defs}</defs>{body}</g></g></svg>')
 
     def static_layers(self) -> dict[str, str]:
         """Feste Ebenen 'unten' und 'oben' (ändern sich nur mit Standort/Größe/Maßstab/Schema)."""

@@ -55,8 +55,11 @@ def test_layers_valid_svg(theme: str, compact: bool) -> None:
     for name, svg in layers.items():
         xml.dom.minidom.parseString(svg)  # wohlgeformt
         assert f'width="{r.W}" height="{r.H}"' in svg, name
-        assert (DARK_CSS in svg) == (theme != "light"), name
+        assert (DARK_CSS in svg) == (theme == "dark"), name
         assert ("prefers-color-scheme" in svg) == (theme == "auto"), name
+        # Adressfragment #dark/#light (Dashboard-Karte) nur bei „Automatisch“
+        assert ("#dark:target .tx{" in svg) == (theme == "auto"), name
+        assert '<g id="light"><g id="dark">' in svg, name
     regen = layers["regen"]
     assert "Vorhersage +120 min" in regen
     assert "14:00 MESZ" in regen

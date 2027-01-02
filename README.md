@@ -34,7 +34,7 @@ Beim Einrichten und später unter *Optionen* änderbar:
 
 | Option | Standard | Bedeutung |
 |---|---|---|
-| Farbschema | Automatisch | *Automatisch* folgt der Hell/Dunkel-Einstellung von Browser bzw. Betriebssystem (CSS `prefers-color-scheme`). *Hell* oder *Dunkel* legt das Schema fest, z. B. wenn das HA-Design unabhängig vom System eingestellt ist. |
+| Farbschema | Automatisch | *Automatisch* folgt in der Regenradar-Karte dem Design von Home Assistant, in anderen Karten der Hell/Dunkel-Einstellung von Browser bzw. Betriebssystem. *Hell* oder *Dunkel* legt das Schema fest. |
 | Kartengröße | 120 km | Kantenlänge des quadratischen Ausschnitts um den Standort |
 | Maßstab | 6 px/km | Bildpunkte je Kilometer (120 km × 6 = 720 px breit) |
 | Bilddauer | 500 ms | Anzeigedauer je 5-Minuten-Schritt der Animation |
@@ -48,7 +48,48 @@ Unten erklärt die Legende die Farbstufen als Regenrate (mm/h).
 
 ## Dashboard
 
-### Einfach: ein Bild
+### Entitäts-ID herausfinden
+
+Die Integration legt zwei Bild-Entitäten an: *Gesamtbild* und *Regenebene*. Ihre IDs
+vergibt Home Assistant selbst. Sie hängen von der Sprache beim Einrichten ab
+(`…_gesamtbild` bzw. `…_complete_image`) und bekommen den Raum vorangestellt, wenn das
+Gerät einem Raum zugeordnet ist, z. B. `image.buero_regenradar_gesamtbild`. Die
+tatsächliche ID steht unter Einstellungen → Geräte & Dienste → Regenradar →
+*Entitäten*. In den Beispielen unten steht `image.regenradar_gesamtbild`; ersetze sie
+durch deine.
+
+### Empfohlen: Regenradar-Karte
+
+Die Integration bringt eine eigene Dashboard-Karte mit. Sie wird automatisch geladen,
+eine Ressource musst du nicht eintragen. Im Dashboard-Editor: *Karte hinzufügen* →
+„Regenradar (DWD)“, oder in YAML:
+
+```yaml
+type: custom:regenradar-card
+entity: image.regenradar_gesamtbild
+```
+
+Die Karte legt drei deckungsgleiche Ebenen übereinander:
+
+| Ebene | Inhalt | ändert sich |
+|---|---|---|
+| unten | Hintergrund, Gelände, Grenzen, Gewässer, Legende | nur bei geänderten Optionen |
+| Regen | Regenflächen, Zeitangaben, Regenstreifen | alle 5 Minuten |
+| oben | Orte, Standortmarke, Entfernungsringe, Maßstab | nur bei geänderten Optionen |
+
+Die festen Ebenen tragen ein ETag. Der Browser fragt nach, bekommt aber
+„304 Not Modified“ ohne Inhalt, solange sich nichts geändert hat. Alle 5 Minuten wird
+so nur die Regenebene übertragen, nicht die Karte.
+
+Mit dem Farbschema *Automatisch* folgt die Karte dem hellen bzw. dunklen Design von
+Home Assistant.
+
+Erscheint nach einem Update noch die alte Karte oder „Custom element doesn't exist“,
+lade die Seite im Browser neu bzw. leere in der App den Zwischenspeicher.
+
+### Alternative: ein Bild
+
+Ohne eigene Karte geht es mit der eingebauten Bildkarte:
 
 ```yaml
 type: picture-entity
@@ -57,49 +98,22 @@ show_name: false
 show_state: false
 ```
 
-Bei jedem neuen Radarprodukt (alle 5 Minuten) wird das komplette Bild mit Karte neu
-übertragen (ca. 1–3 MB).
+Dabei wird bei jedem neuen Radarprodukt das komplette Bild mit Karte neu übertragen
+(ca. 1–3 MB). *Automatisch* folgt hier der Hell/Dunkel-Einstellung von Browser bzw.
+Betriebssystem, nicht dem Design von Home Assistant.
 
-### Sparsam: feste Ebenen nur einmal laden
+### Adressen der Ebenen
 
-Das Bild besteht aus drei deckungsgleichen Ebenen:
+Die Ebenen sind auch direkt abrufbar, z. B. für eigene Karten. Die Adressen stehen in
+den Attributen `url_unten`, `url_regen` und `url_oben` der Entität *Gesamtbild*
+(Entwicklerwerkzeuge → Zustände) und haben die Form
+`/api/regenradar/<schlüssel>/unten.svg`. Den Schlüssel erzeugt die Integration beim
+Einrichten zufällig. Bei *Automatisch* wählt das Anhängsel `#light` oder `#dark` das
+Schema fest aus.
 
-| Ebene | Inhalt | ändert sich |
-|---|---|---|
-| `unten.svg` | Hintergrund, Gelände, Grenzen, Gewässer, Legende | nur bei geänderten Optionen |
-| Regenebene (Entität) | Regenflächen, Zeitangaben, Regenstreifen | alle 5 Minuten |
-| `oben.svg` | Orte, Standortmarke, Entfernungsringe, Maßstab | nur bei geänderten Optionen |
-
-Die festen Ebenen tragen ein ETag. Der Browser fragt nach, bekommt aber
-„304 Not Modified“ ohne Inhalt, solange sich nichts geändert hat. Die Adressen
-(mit einem zufälligen Zugriffsschlüssel) stehen in den Attributen `url_unten` und
-`url_oben` der Entität `image.regenradar_gesamtbild`
-(Entwicklerwerkzeuge → Zustände).
-
-```yaml
-type: picture-elements
-image: /api/regenradar/<schlüssel>/unten.svg
-elements:
-  - type: image
-    image_entity: image.regenradar_regenebene
-    style:
-      top: 50%
-      left: 50%
-      width: 100%
-  - type: image
-    image: /api/regenradar/<schlüssel>/oben.svg
-    style:
-      top: 50%
-      left: 50%
-      width: 100%
-```
-
-Die Entitäts-IDs können abweichen, wenn Home Assistant beim Einrichten auf Englisch
-eingestellt war (`image.regenradar_complete_image`, `image.regenradar_rain_layer`).
-
-> Die Adressen der festen Ebenen sind ohne Anmeldung abrufbar, aber nur mit dem geheimen
-> Schlüssel. Sie zeigen den Kartenausschnitt um den Standort. Gib sie nicht weiter, wenn
-> du deinen Standort nicht teilen möchtest. Ein neuer Schlüssel entsteht, wenn du die
+> Die Adressen sind ohne Anmeldung abrufbar, aber nur mit dem geheimen Schlüssel. Sie
+> zeigen den Kartenausschnitt um den Standort. Gib sie nicht weiter, wenn du deinen
+> Standort nicht teilen möchtest. Ein neuer Schlüssel entsteht, wenn du die
 > Integration entfernst und neu hinzufügst.
 
 ## Datenaktualisierung
@@ -119,8 +133,8 @@ eingestellt war (`image.regenradar_complete_image`, `image.regenradar_rain_layer
   Rand des Komposits wandert dieser Bereich mit der Zeit, weil die Vorhersage die
   Niederschläge verschiebt und von außen keine Daten nachkommen.
 * Uhrzeiten werden immer in deutscher Zeit (MEZ/MESZ) angezeigt.
-* *Automatisch* richtet sich nach Browser/Betriebssystem, nicht nach dem in Home Assistant
-  gewählten Design.
+* *Automatisch* folgt nur in der Regenradar-Karte dem Design von Home Assistant, in
+  anderen Karten der Browser-/Systemeinstellung.
 
 ## Fehlerbehebung
 
@@ -129,9 +143,13 @@ eingestellt war (`image.regenradar_complete_image`, `image.regenradar_rain_layer
   den Internetzugang von Home Assistant.
 * **Bild ist veraltet:** Unter Einstellungen → Geräte & Dienste → Regenradar →
   ⋮ → *Diagnose herunterladen* stehen Produktzeit, nächste Abfrage und letzte Fehler.
-* **Feste Ebenen fehlen in der Karte:** Die Adressen (`url_unten`, `url_oben`) haben
-  sich geändert, weil die Integration neu hinzugefügt wurde. Neue Adressen aus den
-  Attributen übernehmen.
+* **„Custom element doesn't exist: regenradar-card“:** Home Assistant nach der
+  Installation neu starten, dann die Seite neu laden (in der App: Zwischenspeicher leeren).
+* **Karte meldet „Bitte die Entität Gesamtbild wählen“:** In der Karte ist die
+  Regenebene eingetragen. Die Karte braucht die Entität *Gesamtbild*.
+* **Eigene Karte mit festen Adressen zeigt nichts mehr:** Die Adressen haben sich
+  geändert, weil die Integration neu hinzugefügt wurde. Neue Adressen aus den
+  Attributen übernehmen. Die Regenradar-Karte liest sie selbst aus.
 
 ## Entfernen
 

@@ -1,4 +1,4 @@
-"""Bild-Entitäten: Gesamtbild (für die Bildkarte) und Regenebene (für picture-elements)."""
+"""Bild-Entitäten: Gesamtbild (Bildkarte und Dashboard-Karte) und Regenebene."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -28,7 +28,7 @@ class RegenradarImage(RegenradarEntity, ImageEntity):
 
     _attr_content_type = "image/svg+xml"
     # Adressen mit Zugriffsschlüssel nicht in der Verlaufsdatenbank speichern
-    _unrecorded_attributes = frozenset({"url_unten", "url_oben"})
+    _unrecorded_attributes = frozenset({"url_unten", "url_regen", "url_oben"})
 
     def __init__(self, coordinator: RegenradarCoordinator, layer: str) -> None:
         RegenradarEntity.__init__(self, coordinator, layer)
@@ -57,7 +57,8 @@ class RegenradarImage(RegenradarEntity, ImageEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs: dict[str, Any] = {"produktzeit": self._product_time.isoformat() if self._product_time else None}
         if self._layer == "komplett":
-            # Adressen der festen Ebenen für eine picture-elements-Karte
+            # Adressen der Ebenen für die Dashboard-Karte (custom:regenradar-card)
             attrs["url_unten"] = VIEW_URL.format(token=self._token, layer="unten.svg")
+            attrs["url_regen"] = VIEW_URL.format(token=self._token, layer="regen.svg")
             attrs["url_oben"] = VIEW_URL.format(token=self._token, layer="oben.svg")
         return attrs
